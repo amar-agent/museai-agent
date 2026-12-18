@@ -1,0 +1,8 @@
+muse-agent/
+├── .gitignore                 <-- সিক্রেট ফাইল আটকানোর জন্য
+├── backend/
+│   ├── server.py              <-- FastAPI সার্ভার (X, Discord, ETH চেক)
+│   ├── requirements.txt       <-- সার্ভারের লাইব্রেরি লিস্ট
+│   └── .env.example           <-- শুধু নমুনা (আসল টোকেন এখানে নয়)
+└── frontend/
+    └── index.html             <-- ব্রাউজার/অ্যাপ UI (Wallet + API টেস্ট)
