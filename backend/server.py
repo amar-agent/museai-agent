@@ -84,6 +84,7 @@ def get_evm_web3(chain: str) -> Web3:
 
 async def fetch_evm_drops(chains: List[str], filter_by: str) -> list:
     if not OPENSEA_API_KEY:
+        print("[drops][evm] OPENSEA_API_KEY missing")
         return []
 
     headers = {"X-API-KEY": OPENSEA_API_KEY, "Accept": "application/json"}
@@ -97,6 +98,100 @@ async def fetch_evm_drops(chains: List[str], filter_by: str) -> list:
         "avalanche": "avalanche",
     }
     results = []
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        for chain in chains:
+            slug = chain_map.get(chain.lower())
+            if not slug:
+                continue
+            try:
+                res = await client.get(
+                    "https://api.opensea.io/api/v2/collections",
+                    params={"chain": slug, "limit": 5},
+                    headers=headers,
+                )
+                print(f"[drops][evm] {chain} -> {res.status_code}")
+                if res.status_code != 200:
+                    continue
+                for col in res.json().get("collections", []):
+                    results.append({
+                        "name": col.get("name") or col.get("collection"),
+                        "chain": chain.lower(),
+                        "category": "public",
+                        "source": "opensea",
+                        "slug": col.get("collection"),
+                    })
+            except httpx.HTTPError as e:
+                print(f"[drops][evm] {chain} error: {e}")
+                continue
+
+    if not results:
+        results.append({
+            "name": "EVM Indexer Fallback (Check OpenSea Key/Limit)",
+            "chain": "ethereum",
+            "category": "public",
+            "source": "fallback",
+        })
+    return results
+
+
+async def fetch_solana_drops(filter_by: str) -> list:
+    if not HELIUS_API_KEY:
+        print("[drops][sol] HELIUS_API_KEY missing")
+        return []
+
+    url = "https://api.helius.xyz/v0/addresses/11111111111111111111111111111111/transactions"
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            res = await client.get(url, params={"api-key": HELIUS_API_KEY, "limit": 3})
+            print(f"[drops][sol] -> {res.status_code}")
+            if res.status_code != 200:
+                return [{
+                    "name": f"Solana Indexer Status {res.status_code}",
+                    "chain": "solana",
+                    "category": "public",
+                    "source": "fallback",
+                }]
+            data = res.json()
+            if not isinstance(data, list) or not data:
+                return []
+            return [{
+                "name": f"Solana Activity #{i + 1}",
+                "chain": "solana",
+                "category": "public",
+                "source": "helius",
+                "signature": tx.get("signature"),
+            } for i, tx in enumerate(data[:3])]
+    except httpx.HTTPError as e:
+        print(f"[drops][sol] error: {e}")
+        return []
+
+
+async def fetch_btc_drops(filter_by: str) -> list:
+    if not ORDINALS_API_URL:
+        print("[drops][btc] ORDINALS_API_URL missing")
+        return []
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            res = await client.get(
+                f"{ORDINALS_API_URL.rstrip('/')}/inscriptions",
+                params={"limit": 5},
+            )
+            print(f"[drops][btc] -> {res.status_code}")
+            if res.status_code != 200:
+                return []
+            items = res.json().get("results", [])
+            return [{
+                "name": f"Inscription #{item.get('number')}",
+                "chain": "btc",
+                "category": "public",
+                "source": "hiro_ordinals",
+                "id": item.get("id"),
+            } for item in items]
+    except httpx.HTTPError as e:
+        print(f"[drops][btc] error: {e}")
+        return []
 
     async with httpx.AsyncClient(timeout=15) as client:
         for chain in chains:
