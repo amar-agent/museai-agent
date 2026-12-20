@@ -13,6 +13,10 @@ from web3 import Web3
 RPC_URL = os.getenv("RPC_URL", "https://ethereum-rpc.publicnode.com")
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "")
 ENABLE_DISCORD_BOT = os.getenv("ENABLE_DISCORD_BOT", "false").lower() == "true"
+import json
+import secrets
+from urllib.parse import urlencode
+from fastapi.responses import RedirectResponse, JSONResponse
 
 # Optional Live Indexer API keys (Render Environment থেকে আসবে)
 OPENSEA_API_KEY = os.getenv("OPENSEA_API_KEY", "")
@@ -353,6 +357,116 @@ async def send_discord_notify(payload: WebhookPayload):
 
     return {"status": "sent"}
 
+DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
+DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
+DISCORD_REDIRECT_URI = os.getenv(
+    "DISCORD_REDIRECT_URI",
+    "https://museai-agent-1.onrender.com/auth/discord/callback",
+)
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+
+OAUTH_STATES: dict[str, bool] = {}
+CONNECTED_DISCORD_USERS: dict[str, dict] = {}
+
+
+@app.get("/auth/discord/login")
+async def discord_login():
+    if not DISCORD_CLIENT_ID:
+        return JSONResponse({"error": "DISCORD_CLIENT_ID missing"}, status_code=500)
+
+    state = secrets.token_urlsafe(16)
+    OAUTH_STATES[state] = True
+
+    params = {
+        "client_id": DISCORD_CLIENT_ID,
+        "response_type": "code",
+        "redirect_uri": DISCORD_REDIRECT_URI,
+        "scope": "identify guilds",
+        "state": state,
+    }
+    url = f"https://discord.com/oauth2/authorize?{urlencode(params)}"
+    return RedirectResponse(url)
+
+
+@app.get("/auth/discord/callback")
+async def discord_callback(code: str = "", state: str = ""):
+    if not state or state not in OAUTH_STATES:
+        return JSONResponse({"error": "Invalid OAuth state"}, status_code=400)
+    OAUTH_STATES.pop(state, None)
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        token_res = await client.post(
+            "https://discord.com/api/oauth2/token",
+            data={
+                "client_id": DISCORD_CLIENT_ID,
+                "client_secret": DISCORD_CLIENT_SECRET,
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": DISCORD_REDIRECT_URI,
+            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        if token_res.status_code != 200:
+            return JSONResponse({"error": "Token exchange failed", "details": token_res.text}, status_code=400)
+
+        token_data = token_res.json()
+        access_token = token_data.get("access_token", "")
+
+        user_res = await client.get(
+            "https://discord.com/api/users/@me",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        user_data = user_res.json() if user_res.status_code == 200 else {}
+
+    user_id = str(user_data.get("id", "unknown"))
+    CONNECTED_DISCORD_USERS[user_id] = {
+        "username": user_data.get("username"),
+        "global_name": user_data.get("global_name"),
+    }
+    return JSONResponse({
+        "status": "connected",
+        "provider": "discord",
+        "user": CONNECTED_DISCORD_USERS[user_id],
+    })
+
+
+async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) -> list[dict]:
+    if not GEMINI_API_KEY or not drops:
+        return drops
+
+    prompt = (
+        "You are MuseAI NFT Hub analyst. Analyze each NFT drop briefly and return ONLY a JSON list "
+        "of objects with keys: name, score (0-100), verdict (High/Watch/Risk), reason (short Bengali). "
+        f"Discord connected: {discord_connected}. Drops: {json.dumps(drops[:12])}"
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            res = await client.post(url, json=payload)
+            if res.status_code != 200:
+                return drops
+            data = res.json()
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
+            ai_items = json.loads(text)
+            ai_map = {item.get("name"): item for item in ai_items if isinstance(item, dict)}
+
+            enriched = []
+            for d in drops:
+                match = ai_map.get(d.get("name"))
+                enriched.append({
+                    **d,
+                    "ai_analysis": match or {"verdict": "Watch", "reason": "অতিরিক্ত ডেটা পাওয়া যায়নি"},
+                })
+            return enriched
+    except Exception:
+        return drops
+drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
 
 @app.post("/analyze", summary="Multi-Chain Analyze Drops & AI Drawer")
 async def analyze(req: AnalyzeRequest):
