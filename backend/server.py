@@ -450,11 +450,8 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
         async with httpx.AsyncClient(timeout=25) as client:
             res = await client.post(url, json=payload)
             if res.status_code != 200:
-                        if res.status_code != 200:
             print("Gemini status:", res.status_code, res.text[:200])
             return drops
-
-                return drops
             data = res.json()
             text = data["candidates"][0]["content"]["parts"][0]["text"]
             ai_items = json.loads(text)
