@@ -85,20 +85,98 @@ def get_evm_web3(chain: str) -> Web3:
 async def fetch_evm_drops(chains: List[str], filter_by: str) -> list:
     if not OPENSEA_API_KEY:
         return []
-    # এখানে OpenSea বা অন্য মাল্টি-চেইন EVM Indexer API কল বসবে
-    return []
+
+    headers = {"X-API-KEY": OPENSEA_API_KEY, "Accept": "application/json"}
+    chain_map = {
+        "ethereum": "ethereum",
+        "base": "base",
+        "bnb": "bsc",
+        "arbitrum": "arbitrum",
+        "polygon": "matic",
+        "optimism": "optimism",
+        "avalanche": "avalanche",
+    }
+    results = []
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        for chain in chains:
+            slug = chain_map.get(chain.lower())
+            if not slug:
+                continue
+            try:
+                res = await client.get(
+                    "https://api.opensea.io/api/v2/collections",
+                    params={"chain": slug, "limit": 5},
+                    headers=headers,
+                )
+                if res.status_code != 200:
+                    continue
+                for col in res.json().get("collections", []):
+                    results.append(
+                        {
+                            "name": col.get("name") or col.get("collection"),
+                            "chain": chain.lower(),
+                            "category": "public",
+                            "source": "opensea",
+                            "slug": col.get("collection"),
+                        }
+                    )
+            except httpx.HTTPError:
+                continue
+
+    return results
 
 
 async def fetch_solana_drops(filter_by: str) -> list:
     if not HELIUS_API_KEY:
         return []
-    # এখানে Helius বা Solana Indexer API কল বসবে
-    return []
+
+    url = "https://api.helius.xyz/v0/addresses/11111111111111111111111111111111/transactions"
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            res = await client.get(url, params={"api-key": HELIUS_API_KEY, "limit": 3})
+            if res.status_code != 200:
+                return []
+            return [
+                {
+                    "name": f"Solana Drop/Tx #{i + 1}",
+                    "chain": "solana",
+                    "category": "public",
+                    "source": "helius",
+                    "signature": tx.get("signature"),
+                }
+                for i, tx in enumerate(res.json()[:3])
+            ]
+    except httpx.HTTPError:
+        return []
 
 
 async def fetch_btc_drops(filter_by: str) -> list:
-    # এখানে Bitcoin Ordinals (যেমন Hiro/Magic Eden) API কল বসবে
-    return []
+    if not ORDINALS_API_URL:
+        return []
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            res = await client.get(
+                f"{ORDINALS_API_URL.rstrip('/')}/inscriptions",
+                params={"limit": 5},
+            )
+            if res.status_code != 200:
+                return []
+            items = res.json().get("results", [])
+            return [
+                {
+                    "name": f"Inscription #{item.get('number')}",
+                    "chain": "btc",
+                    "category": "public",
+                    "source": "hiro_ordinals",
+                    "id": item.get("id"),
+                }
+                for item in items
+            ]
+    except httpx.HTTPError:
+        return []
+
 
 
 @app.get("/", summary="Health Check")
