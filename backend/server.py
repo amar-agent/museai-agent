@@ -135,6 +135,42 @@ async def fetch_evm_drops(chains: List[str], filter_by: str) -> list:
     return results
 
 
+    async with httpx.AsyncClient(timeout=15) as client:
+        for chain in chains:
+            slug = chain_map.get(chain.lower())
+            if not slug:
+                continue
+            try:
+                res = await client.get(
+                    "https://api.opensea.io/api/v2/collections",
+                    params={"chain": slug, "limit": 5},
+                    headers=headers,
+                )
+                print(f"[drops][evm] {chain} -> {res.status_code}")
+                if res.status_code != 200:
+                    continue
+                for col in res.json().get("collections", []):
+                    results.append({
+                        "name": col.get("name") or col.get("collection"),
+                        "chain": chain.lower(),
+                        "category": "public",
+                        "source": "opensea",
+                        "slug": col.get("collection"),
+                    })
+            except httpx.HTTPError as e:
+                print(f"[drops][evm] {chain} error: {e}")
+                continue
+
+    if not results:
+        results.append({
+            "name": "EVM Indexer Fallback (Check OpenSea Key/Limit)",
+            "chain": "ethereum",
+            "category": "public",
+            "source": "fallback",
+        })
+    return results
+
+
 async def fetch_solana_drops(filter_by: str) -> list:
     if not HELIUS_API_KEY:
         print("[drops][sol] HELIUS_API_KEY missing")
@@ -146,52 +182,42 @@ async def fetch_solana_drops(filter_by: str) -> list:
             res = await client.get(url, params={"api-key": HELIUS_API_KEY, "limit": 3})
             print(f"[drops][sol] -> {res.status_code}")
             if res.status_code != 200:
-                return [{
-                    "name": f"Solana Indexer Status {res.status_code}",
-                    "chain": "solana",
-                    "category": "public",
-                    "source": "fallback",
-                }]
-            data = res.json()
-            if not isinstance(data, list) or not data:
                 return []
+            data = res.json()
+            txs = data if isinstance(data, list) else data.get("result") or data.get("transactions") or []
             return [{
                 "name": f"Solana Activity #{i + 1}",
                 "chain": "solana",
                 "category": "public",
                 "source": "helius",
                 "signature": tx.get("signature"),
-            } for i, tx in enumerate(data[:3])]
-    except httpx.HTTPError as e:
+            } for i, tx in enumerate(txs[:3])]
+    except Exception as e:
         print(f"[drops][sol] error: {e}")
         return []
 
 
 async def fetch_btc_drops(filter_by: str) -> list:
-    if not ORDINALS_API_URL:
-        print("[drops][btc] ORDINALS_API_URL missing")
-        return []
-
+    base_url = (ORDINALS_API_URL or "https://api.hiro.so/ordinals/v1").rstrip("/")
     try:
         async with httpx.AsyncClient(timeout=15) as client:
-            res = await client.get(
-                f"{ORDINALS_API_URL.rstrip('/')}/inscriptions",
-                params={"limit": 5},
-            )
+            res = await client.get(f"{base_url}/inscriptions", params={"limit": 5})
             print(f"[drops][btc] -> {res.status_code}")
             if res.status_code != 200:
                 return []
-            items = res.json().get("results", [])
+            payload = res.json()
+            items = payload.get("results") or payload.get("inscriptions") or []
             return [{
-                "name": f"Inscription #{item.get('number')}",
+                "name": f"Inscription #{item.get('number') or i + 1}",
                 "chain": "btc",
                 "category": "public",
                 "source": "hiro_ordinals",
                 "id": item.get("id"),
-            } for item in items]
-    except httpx.HTTPError as e:
+            } for i, item in enumerate(items[:5])]
+    except Exception as e:
         print(f"[drops][btc] error: {e}")
         return []
+
 
     async with httpx.AsyncClient(timeout=15) as client:
         for chain in chains:
