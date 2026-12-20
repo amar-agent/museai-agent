@@ -1,4 +1,5 @@
-import asyncio
+
+ import asyncio
 import os
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -59,7 +60,9 @@ class AnalyzeRequest(BaseModel):
     mode: str = "drops_feed"
     filter: str = "all"
     wallet: Optional[str] = None
-    @app.get("/", summary="Health Check")
+
+
+@app.get("/", summary="Health Check")
 def health_check():
     return {
         "status": "ok",
@@ -131,4 +134,3 @@ async def analyze(req: AnalyzeRequest):
         "drops": drops,
         "watchlist": watchlist,
     }
-
