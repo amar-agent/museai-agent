@@ -466,7 +466,8 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
             return enriched
     except Exception:
         return drops
-drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
+
+    drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
 
 @app.post("/analyze", summary="Multi-Chain Analyze Drops & AI Drawer")
 async def analyze(req: AnalyzeRequest):
