@@ -449,22 +449,23 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
     try:
         async with httpx.AsyncClient(timeout=25) as client:
             res = await client.post(url, json=payload)
-            if res.status_code != 200:
+        if res.status_code != 200:
             print("Gemini status:", res.status_code, res.text[:200])
             return drops
-            data = res.json()
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-            ai_items = json.loads(text)
-            ai_map = {item.get("name"): item for item in ai_items if isinstance(item, dict)}
+        data = res.json()
+        text = data["candidates"][0]["content"]["parts"][0]["text"]
+        ai_items = json.loads(text)
+        ai_map = {item.get("name"): item for item in ai_items if isinstance(item, dict)}
 
-            enriched = []
-            for d in drops:
-                match = ai_map.get(d.get("name"))
-                enriched.append({
-                    **d,
-                    "ai_analysis": match or {"verdict": "Watch", "reason": "অতিরিক্ত ডেটা পাওয়া যায়নি"},
-                })
-                except Exception as e:
+        enriched = []
+        for d in drops:
+            match = ai_map.get(d.get("name"))
+            enriched.append({
+                **d,
+                "ai_analysis": match or {"verdict": "Watch", "reason": "অতিরিক্ত ডেটা পাওয়া যায়নি"},
+            })
+        return enriched
+    except Exception as e:
         print("Gemini error:", repr(e))
         return drops
 
