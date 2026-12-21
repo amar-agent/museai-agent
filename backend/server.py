@@ -20,8 +20,6 @@ import json
 import secrets
 from urllib.parse import urlencode
 from fastapi.responses import RedirectResponse, JSONResponse
-GEMINI_CACHE: dict[str, tuple[float, list[dict]]] = {}
-GEMINI_CACHE_TTL = 300  # ৫ মিনিট
 
 # Optional Live Indexer API keys (Render Environment থেকে আসবে)
 OPENSEA_API_KEY = os.getenv("OPENSEA_API_KEY", "")
