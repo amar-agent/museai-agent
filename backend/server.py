@@ -386,7 +386,7 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
         "generationConfig": {"responseMimeType": "application/json"},
     }
 
-         try:
+    try:
       async with httpx.AsyncClient(timeout=20) as client:
           res = await client.post(url, json=payload)
 
