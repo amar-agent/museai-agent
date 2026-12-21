@@ -482,7 +482,6 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
     except Exception as e:
         print("Gemini error:", repr(e))
         return _fallback_analysis(drops, "AI বিশ্লেষণে সাময়িক সমস্যা হয়েছে।")
-
 @app.post("/analyze", summary="Multi-Chain Analyze Drops & AI Drawer")
 async def analyze(req: AnalyzeRequest):
     selected = [c.lower() for c in req.chains]
