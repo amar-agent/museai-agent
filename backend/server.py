@@ -397,7 +397,7 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
           return fallback
 
 
-        if res.status_code != 200:
+      if res.status_code != 200:
             print("Gemini status:", res.status_code, res.text[:200])
             return _fallback_analysis(drops, "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
 
