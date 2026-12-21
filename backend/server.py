@@ -380,6 +380,58 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
         "of objects with keys: name, score (0-100), verdict (High/Watch/Risk), reason (short Bengali). "
         f"Discord connected: {discord_connected}. Drops: {json.dumps(drops[:12])}"
     )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_API_KEY}"
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            res = await client.post(url, json=payload)
+
+        if res.status_code in (429, 503):
+            print(f"Gemini busy/quota ({res.status_code}), using fallback")
+            fallback = _fallback_analysis(drops, "AI সাময়িকভাবে বিজি বা কোটা সীমায় আছে; পরে আবার চেষ্টা করো।")
+            GEMINI_CACHE[cache_key] = (now, fallback)
+            return fallback
+
+        if res.status_code != 200:
+            print("Gemini status:", res.status_code, res.text[:200])
+            return _fallback_analysis(drops, "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
+
+        data = res.json()
+        text = data["candidates"][0]["content"]["parts"][0]["text"]
+        ai_items = json.loads(text)
+        ai_map = {
+            item.get("name"): item
+            for item in ai_items
+            if isinstance(item, dict)
+        }
+
+        enriched = []
+        for d in drops:
+            match = ai_map.get(d.get("name"))
+            enriched.append({
+                **d,
+                "ai_analysis": match or {
+                    "verdict": "Watch",
+                    "score": 50,
+                    "reason": "অতিরিক্ত তথ্য পাওয়া যায়নি।",
+                },
+            })
+
+        GEMINI_CACHE[cache_key] = (now, enriched)
+        return enriched
+    except Exception as e:
+        print("Gemini error:", repr(e))
+        return _fallback_analysis(drops, "AI বিশ্লেষণে সাময়িক সমস্যা হয়েছে।")
+
+    prompt = (
+        "You are MuseAI NFT Hub analyst. Analyze each NFT drop briefly and return ONLY a JSON list "
+        "of objects with keys: name, score (0-100), verdict (High/Watch/Risk), reason (short Bengali). "
+        f"Discord connected: {discord_connected}. Drops: {json.dumps(drops[:12])}"
+    )
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
