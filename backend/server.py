@@ -427,6 +427,7 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
         print("Gemini error:", repr(e))
         return _fallback_analysis(drops, "AI বিশ্লেষণে সাময়িক সমস্যা হয়েছে।")
 
+
     prompt = (
         "You are MuseAI NFT Hub analyst. Analyze each NFT drop briefly and return ONLY a JSON list "
         "of objects with keys: name, score (0-100), verdict (High/Watch/Risk), reason (short Bengali). "
