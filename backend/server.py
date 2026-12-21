@@ -531,10 +531,9 @@ async def analyze(req: AnalyzeRequest):
             f"({', '.join(sources_used) or 'no chains'}). "
             "Add provider API keys in Render Environment to populate live drop cards."
         )
-
-   drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
- return {
-        "summary": "Multi-chain /analyze live (EVM + Solana + BTC ready)",
+    drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
+    return {
+        "summary": "Multi-chain analyze live (EVM + Solana + BTC ready).",
         "sources": sources_used,
         "reply": reply,
         "wallet_eth": wallet_eth,
