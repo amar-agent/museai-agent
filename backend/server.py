@@ -137,12 +137,6 @@ async def fetch_evm_drops(chains: List[str], filter_by: str) -> list:
             "source": "fallback",
         })
     return results
-    
-            "chain": "ethereum",
-            "category": "public",
-            "source": "fallback",
-        })
-    return results
 
 
 async def fetch_solana_drops(filter_by: str) -> list:
