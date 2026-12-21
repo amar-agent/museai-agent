@@ -395,8 +395,6 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
           fallback = _fallback_analysis(drops, "AI সাময়িকভাবে বিজি বা কোটা সীমায় আছে; পরে আবার চেষ্টা করো।")
           GEMINI_CACHE[cache_key] = (now, fallback)
           return fallback
-
-           
         if res.status_code != 200:
             print("Gemini status:", res.status_code, res.text[:200])
             return _fallback_analysis(drops, "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
