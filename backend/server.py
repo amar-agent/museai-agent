@@ -137,37 +137,7 @@ async def fetch_evm_drops(chains: List[str], filter_by: str) -> list:
             "source": "fallback",
         })
     return results
-
-
-    async with httpx.AsyncClient(timeout=15) as client:
-        for chain in chains:
-            slug = chain_map.get(chain.lower())
-            if not slug:
-                continue
-            try:
-                res = await client.get(
-                    "https://api.opensea.io/api/v2/collections",
-                    params={"chain": slug, "limit": 5},
-                    headers=headers,
-                )
-                print(f"[drops][evm] {chain} -> {res.status_code}")
-                if res.status_code != 200:
-                    continue
-                for col in res.json().get("collections", []):
-                    results.append({
-                        "name": col.get("name") or col.get("collection"),
-                        "chain": chain.lower(),
-                        "category": "public",
-                        "source": "opensea",
-                        "slug": col.get("collection"),
-                    })
-            except httpx.HTTPError as e:
-                print(f"[drops][evm] {chain} error: {e}")
-                continue
-
-    if not results:
-        results.append({
-            "name": "EVM Indexer Fallback (Check OpenSea Key/Limit)",
+    
             "chain": "ethereum",
             "category": "public",
             "source": "fallback",
@@ -250,57 +220,6 @@ async def fetch_btc_drops(filter_by: str) -> list:
                 continue
 
     return results
-
-
-async def fetch_solana_drops(filter_by: str) -> list:
-    if not HELIUS_API_KEY:
-        return []
-
-    url = "https://api.helius.xyz/v0/addresses/11111111111111111111111111111111/transactions"
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            res = await client.get(url, params={"api-key": HELIUS_API_KEY, "limit": 3})
-            if res.status_code != 200:
-                return []
-            return [
-                {
-                    "name": f"Solana Drop/Tx #{i + 1}",
-                    "chain": "solana",
-                    "category": "public",
-                    "source": "helius",
-                    "signature": tx.get("signature"),
-                }
-                for i, tx in enumerate(res.json()[:3])
-            ]
-    except httpx.HTTPError:
-        return []
-
-
-async def fetch_btc_drops(filter_by: str) -> list:
-    if not ORDINALS_API_URL:
-        return []
-
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            res = await client.get(
-                f"{ORDINALS_API_URL.rstrip('/')}/inscriptions",
-                params={"limit": 5},
-            )
-            if res.status_code != 200:
-                return []
-            items = res.json().get("results", [])
-            return [
-                {
-                    "name": f"Inscription #{item.get('number')}",
-                    "chain": "btc",
-                    "category": "public",
-                    "source": "hiro_ordinals",
-                    "id": item.get("id"),
-                }
-                for item in items
-            ]
-    except httpx.HTTPError:
-        return []
 
 
 
