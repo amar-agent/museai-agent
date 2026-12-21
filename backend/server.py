@@ -401,6 +401,8 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
             print("Gemini status:", res.status_code, res.text[:200])
             return _fallback_analysis(drops, "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
 
+        
+        
         data = res.json()
         text = data["candidates"][0]["content"]["parts"][0]["text"]
         ai_items = json.loads(text)
