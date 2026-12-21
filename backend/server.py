@@ -1,25 +1,27 @@
+
 import asyncio
+import json
 import os
+import secrets
+import time
 from contextlib import asynccontextmanager
 from typing import List, Optional
-import time
-GEMINI_CACHE: dict[str, tuple[float, list[dict]]] = {}
-GEMINI_CACHE_TTL = 300  # ৫ মিনিট
+from urllib.parse import urlencode
 
 import discord
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from web3 import Web3
+
+GEMINI_CACHE: dict[str, tuple[float, list[dict]]] = {}
+GEMINI_CACHE_TTL = 300  # ৫ মিনিট
 
 RPC_URL = os.getenv("RPC_URL", "https://ethereum-rpc.publicnode.com")
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "")
 ENABLE_DISCORD_BOT = os.getenv("ENABLE_DISCORD_BOT", "false").lower() == "true"
-import json
-import secrets
-from urllib.parse import urlencode
-from fastapi.responses import RedirectResponse, JSONResponse
 
 # Optional Live Indexer API keys (Render Environment থেকে আসবে)
 OPENSEA_API_KEY = os.getenv("OPENSEA_API_KEY", "")
@@ -190,36 +192,6 @@ async def fetch_btc_drops(filter_by: str) -> list:
         return []
 
 
-    async with httpx.AsyncClient(timeout=15) as client:
-        for chain in chains:
-            slug = chain_map.get(chain.lower())
-            if not slug:
-                continue
-            try:
-                res = await client.get(
-                    "https://api.opensea.io/api/v2/collections",
-                    params={"chain": slug, "limit": 5},
-                    headers=headers,
-                )
-                if res.status_code != 200:
-                    continue
-                for col in res.json().get("collections", []):
-                    results.append(
-                        {
-                            "name": col.get("name") or col.get("collection"),
-                            "chain": chain.lower(),
-                            "category": "public",
-                            "source": "opensea",
-                            "slug": col.get("collection"),
-                        }
-                    )
-            except httpx.HTTPError:
-                continue
-
-    return results
-
-
-
 @app.get("/", summary="Health Check")
 def health_check():
     return {
@@ -272,6 +244,7 @@ async def send_discord_notify(payload: WebhookPayload):
         raise HTTPException(status_code=res.status_code, detail="Discord webhook failed")
 
     return {"status": "sent"}
+
 
 DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
 DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
@@ -344,8 +317,6 @@ async def discord_callback(code: str = "", state: str = ""):
         "provider": "discord",
         "user": CONNECTED_DISCORD_USERS[user_id],
     })
-
-
 def _fallback_analysis(drops: list[dict], reason_text: str) -> list[dict]:
     return [
         {
@@ -358,6 +329,7 @@ def _fallback_analysis(drops: list[dict], reason_text: str) -> list[dict]:
         }
         for d in drops
     ]
+
 
 async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) -> list[dict]:
     if not drops:
@@ -380,7 +352,10 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
         "of objects with keys: name, score (0-100), verdict (High/Watch/Risk), reason (short Bengali). "
         f"Discord connected: {discord_connected}. Drops: {json.dumps(drops[:12])}"
     )
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_API_KEY}"
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"},
@@ -389,69 +364,23 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             res = await client.post(url, json=payload)
+
         if res.status_code in (429, 503):
             print(f"Gemini busy/quota ({res.status_code}), using fallback")
-            fallback = _fallback_analysis(drops, "AI সাময়িকভাবে বিজি বা কোটা সীমায় আছে; পরে আবার চেষ্টা করো।")
+            fallback = _fallback_analysis(
+                drops,
+                "AI সাময়িকভাবে বিজি বা কোটা সীমায় আছে; পরে আবার চেষ্টা করো।",
+            )
             GEMINI_CACHE[cache_key] = (now, fallback)
             return fallback
+
         if res.status_code != 200:
             print("Gemini status:", res.status_code, res.text[:200])
-            return _fallback_analysis(drops, "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
-        data = res.json()
-        text = data["candidates"][0]["content"]["parts"][0]["text"]
-        ai_items = json.loads(text)
-        ai_map = {
-            item.get("name"): item
-            for item in ai_items
-            if isinstance(item, dict)
-        }
+            return _fallback_analysis(
+                drops,
+                "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।",
+            )
 
-        enriched = []
-        for d in drops:
-            match = ai_map.get(d.get("name"))
-            enriched.append({
-                **d,
-                "ai_analysis": match or {
-                    "verdict": "Watch",
-                    "score": 50,
-                    "reason": "অতিরিক্ত তথ্য পাওয়া যায়নি।",
-                },
-            })
-
-        GEMINI_CACHE[cache_key] = (now, enriched)
-        return enriched
-    except Exception as e:
-        print("Gemini error:", repr(e))
-        return _fallback_analysis(drops, "AI বিশ্লেষণে সাময়িক সমস্যা হয়েছে।")
-
-
-    prompt = (
-        "You are MuseAI NFT Hub analyst. Analyze each NFT drop briefly and return ONLY a JSON list "
-        "of objects with keys: name, score (0-100), verdict (High/Watch/Risk), reason (short Bengali). "
-        f"Discord connected: {discord_connected}. Drops: {json.dumps(drops[:12])}"
-    )
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json"},
-    }
-
-    try:
-      async with httpx.AsyncClient(timeout=20) as client:
-          res = await client.post(url, json=payload)
-      if res.status_code in (429, 503):
-          print(f"Gemini busy/quota ({res.status_code}), using fallback")
-          fallback = _fallback_analysis(drops, "AI সাময়িকভাবে বিজি বা কোটা সীমায় আছে; পরে আবার চেষ্টা করো।")
-          GEMINI_CACHE[cache_key] = (now, fallback)
-          return fallback
-
-
-      if res.status_code != 200:
-            print("Gemini status:", res.status_code, res.text[:200])
-            return _fallback_analysis(drops, "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
-
-        
-        
         data = res.json()
         text = data["candidates"][0]["content"]["parts"][0]["text"]
         ai_items = json.loads(text)
@@ -489,32 +418,31 @@ async def analyze(req: AnalyzeRequest):
         drops.extend(await fetch_evm_drops(evm_selected, req.filter))
         sources_used.append(f"evm({','.join(evm_selected)})")
 
-        if "solana" in selected:
-            sol_drops = await fetch_solana_drops(req.filter)
-            if not sol_drops:
-                sol_drops = [
-                    {
-                        "name": "Famous Fox Federation",
-                        "chain": "solana",
-                        "category": "public",
-                        "source": "solana_fallback",
-                    },
-                    {
-                        "name": "DeGods",
-                        "chain": "solana",
-                        "category": "public",
-                        "source": "solana_fallback",
-                    },
-                    {
-                        "name": "Mad Lads",
-                        "chain": "solana",
-                        "category": "public",
-                        "source": "solana_fallback",
-                    },
-                ]
-            drops.extend(sol_drops)
-            sources_used.append("solana")
-
+    if "solana" in selected:
+        sol_drops = await fetch_solana_drops(req.filter)
+        if not sol_drops:
+            sol_drops = [
+                {
+                    "name": "Famous Fox Federation",
+                    "chain": "solana",
+                    "category": "public",
+                    "source": "solana_fallback",
+                },
+                {
+                    "name": "DeGods",
+                    "chain": "solana",
+                    "category": "public",
+                    "source": "solana_fallback",
+                },
+                {
+                    "name": "Mad Lads",
+                    "chain": "solana",
+                    "category": "public",
+                    "source": "solana_fallback",
+                },
+            ]
+        drops.extend(sol_drops)
+        sources_used.append("solana")
 
     if "btc" in selected or "bitcoin" in selected:
         drops.extend(await fetch_btc_drops(req.filter))
@@ -541,6 +469,7 @@ async def analyze(req: AnalyzeRequest):
             f"({', '.join(sources_used) or 'no chains'}). "
             "Add provider API keys in Render Environment to populate live drop cards."
         )
+
     drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
     return {
         "summary": "Multi-chain analyze live (EVM + Solana + BTC ready).",
