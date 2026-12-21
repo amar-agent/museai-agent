@@ -468,15 +468,6 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
     except Exception as e:
         print("Gemini error:", repr(e))
         return drops   
-drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
-return {
-    "summary": reply,
-    "sources": sources_used,
-    "reply": reply,
-    "wallet_eth": wallet_eth,
-    "drops": drops,
-    "watchlist": [],
-}
 @app.post("/analyze", summary="Multi-Chain Analyze Drops & AI Drawer")
 async def analyze(req: AnalyzeRequest):
     selected = [c.lower() for c in req.chains]
@@ -541,7 +532,8 @@ async def analyze(req: AnalyzeRequest):
             "Add provider API keys in Render Environment to populate live drop cards."
         )
 
-    return {
+   drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
+ return {
         "summary": "Multi-chain /analyze live (EVM + Solana + BTC ready)",
         "sources": sources_used,
         "reply": reply,
