@@ -386,15 +386,17 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
         "generationConfig": {"responseMimeType": "application/json"},
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            res = await client.post(url, json=payload)
+         try:
+      async with httpx.AsyncClient(timeout=20) as client:
+          res = await client.post(url, json=payload)
 
-              if res.status_code in (429, 503):
+      if res.status_code in (429, 503):
           print(f"Gemini busy/quota ({res.status_code}), using fallback")
           fallback = _fallback_analysis(drops, "AI সাময়িকভাবে বিজি বা কোটা সীমায় আছে; পরে আবার চেষ্টা করো।")
           GEMINI_CACHE[cache_key] = (now, fallback)
           return fallback
+
+
         if res.status_code != 200:
             print("Gemini status:", res.status_code, res.text[:200])
             return _fallback_analysis(drops, "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
