@@ -2,6 +2,9 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 from typing import List, Optional
+import time
+GEMINI_CACHE: dict[str, tuple[float, list[dict]]] = {}
+GEMINI_CACHE_TTL = 300  # ৫ মিনিট
 
 import discord
 import httpx
@@ -17,6 +20,8 @@ import json
 import secrets
 from urllib.parse import urlencode
 from fastapi.responses import RedirectResponse, JSONResponse
+GEMINI_CACHE: dict[str, tuple[float, list[dict]]] = {}
+GEMINI_CACHE_TTL = 300  # ৫ মিনিট
 
 # Optional Live Indexer API keys (Render Environment থেকে আসবে)
 OPENSEA_API_KEY = os.getenv("OPENSEA_API_KEY", "")
@@ -343,16 +348,40 @@ async def discord_callback(code: str = "", state: str = ""):
     })
 
 
+def _fallback_analysis(drops: list[dict], reason_text: str) -> list[dict]:
+    return [
+        {
+            **d,
+            "ai_analysis": {
+                "verdict": "Watch",
+                "score": 50,
+                "reason": reason_text,
+            },
+        }
+        for d in drops
+    ]
+
 async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) -> list[dict]:
-    if not GEMINI_API_KEY or not drops:
+    if not drops:
         return drops
+
+    cache_key = json.dumps(
+        [(d.get("name"), d.get("chain"), discord_connected) for d in drops],
+        ensure_ascii=False,
+    )
+    now = time.time()
+    cached = GEMINI_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < GEMINI_CACHE_TTL:
+        return cached[1]
+
+    if not GEMINI_API_KEY:
+        return _fallback_analysis(drops, "Gemini API key সেট করা নেই; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
 
     prompt = (
         "You are MuseAI NFT Hub analyst. Analyze each NFT drop briefly and return ONLY a JSON list "
         "of objects with keys: name, score (0-100), verdict (High/Watch/Risk), reason (short Bengali). "
         f"Discord connected: {discord_connected}. Drops: {json.dumps(drops[:12])}"
     )
-
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -360,27 +389,44 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
     }
 
     try:
-        async with httpx.AsyncClient(timeout=25) as client:
+        async with httpx.AsyncClient(timeout=20) as client:
             res = await client.post(url, json=payload)
+
+        if res.status_code in (429, 503):
+            print(f"Gemini busy/quota ({res.status_code}), using fallback")
+            return _fallback_analysis(drops, "AI সাময়িকভাবে বিজি বা কোটা সীমায় আছে; পরে আবার চেষ্টা করো।")
+
         if res.status_code != 200:
             print("Gemini status:", res.status_code, res.text[:200])
-            return drops
+            return _fallback_analysis(drops, "AI রেসপন্স পাওয়া যায়নি; ডিফল্ট বিশ্লেষণ দেখানো হচ্ছে।")
+
         data = res.json()
         text = data["candidates"][0]["content"]["parts"][0]["text"]
         ai_items = json.loads(text)
-        ai_map = {item.get("name"): item for item in ai_items if isinstance(item, dict)}
+        ai_map = {
+            item.get("name"): item
+            for item in ai_items
+            if isinstance(item, dict)
+        }
 
         enriched = []
         for d in drops:
             match = ai_map.get(d.get("name"))
             enriched.append({
                 **d,
-                "ai_analysis": match or {"verdict": "Watch", "reason": "অতিরিক্ত ডেটা পাওয়া যায়নি"},
+                "ai_analysis": match or {
+                    "verdict": "Watch",
+                    "score": 50,
+                    "reason": "অতিরিক্ত তথ্য পাওয়া যায়নি।",
+                },
             })
+
+        GEMINI_CACHE[cache_key] = (now, enriched)
         return enriched
     except Exception as e:
         print("Gemini error:", repr(e))
-        return drops   
+        return _fallback_analysis(drops, "AI বিশ্লেষণে সাময়িক সমস্যা হয়েছে।")
+
 @app.post("/analyze", summary="Multi-Chain Analyze Drops & AI Drawer")
 async def analyze(req: AnalyzeRequest):
     selected = [c.lower() for c in req.chains]
