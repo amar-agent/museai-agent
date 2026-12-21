@@ -440,7 +440,7 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
         f"Discord connected: {discord_connected}. Drops: {json.dumps(drops[:12])}"
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"},
