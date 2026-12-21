@@ -69,6 +69,40 @@
         <span class="text-xs text-slate-400 font-medium">Endpoint: https://museai-agent-1.onrender.com</span>
       </div>
     </div>
+    <div id="museai-assistant" style="margin-top:16px;padding:16px;border-radius:12px;background:#111827;border:1px solid #1f2937;color:#e5e7eb;">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+    <div>
+      <div style="font-weight:700;font-size:15px;">MuseAI Assistant</div>
+      <div style="font-size:12px;color:#9ca3af;">চেইন/ওয়ালেট সেভ করো আর সরাসরি প্রশ্ন করো</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button id="savePrefsBtn" type="button" style="padding:8px 14px;border-radius:8px;border:1px solid #374151;background:#1f2937;color:#fff;cursor:pointer;">
+        Save
+      </button>
+      <span id="saveStatus" style="font-size:12px;color:#34d399;"></span>
+    </div>
+  </div>
+
+  <div id="chatLog" style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:#0b1020;margin-bottom:10px;">
+    <div style="font-size:13px;color:#9ca3af;">
+      হাই! কোনো NFT ড্রপ, চেইন বা ওয়ালেট নিয়ে প্রশ্ন করলে আমি ব্যাকএন্ড থেকে উত্তর আনব।
+    </div>
+  </div>
+
+  <form id="chatForm" style="display:flex;gap:8px;">
+    <input
+      id="chatInput"
+      type="text"
+      placeholder="যেমন: Base-এর ড্রপগুলো কেমন বা এই ওয়ালেট চেক করো..."
+      style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid #374151;background:#0f172a;color:#fff;"
+      required
+    />
+    <button id="chatSendBtn" type="submit" style="padding:10px 16px;border-radius:8px;border:0;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;">
+      Send
+    </button>
+  </form>
+</div>
+
 
     <!-- Status/Reply Banner -->
     <div id="statusBanner" class="mt-6 hidden bg-blue-950/40 border border-blue-500/30 rounded-xl p-4 text-sm text-blue-200">
@@ -215,7 +249,101 @@
     }
 
     // Start
-    init();
+    
+      // Save Preferences (localStorage)
+  const PREFS_KEY = "museai_prefs_v1";
+  const savePrefsBtn = document.getElementById("savePrefsBtn");
+  const saveStatus = document.getElementById("saveStatus");
+
+  function syncChainButtons() {
+    document.querySelectorAll("#chainSelectors button").forEach((btn) => {
+      const c = (btn.dataset.chain || btn.textContent || "").toLowerCase();
+      const active = selectedChains.includes(c);
+      btn.classList.toggle("ring-2", active);
+      btn.classList.toggle("ring-blue-400", active);
+    });
+  }
+
+  savePrefsBtn?.addEventListener("click", () => {
+    const walletVal = document.getElementById("walletInput")?.value.trim() || "";
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ chains: selectedChains, wallet: walletVal }));
+    if (saveStatus) {
+      saveStatus.textContent = "Saved!";
+      setTimeout(() => (saveStatus.textContent = ""), 2000);
+    }
+  });
+
+  // Load saved prefs on startup
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
+    if (saved) {
+      if (Array.isArray(saved.chains) && saved.chains.length) {
+        selectedChains = saved.chains.map((c) => c.toLowerCase());
+      }
+      const walletEl = document.getElementById("walletInput");
+      if (walletEl && saved.wallet) walletEl.value = saved.wallet;
+    }
+  } catch (_) {}
+
+  // AI Assistant Chat -> POST /analyze
+  const chatForm = document.getElementById("chatForm");
+  const chatInput = document.getElementById("chatInput");
+  const chatSendBtn = document.getElementById("chatSendBtn");
+  const chatLog = document.getElementById("chatLog");
+
+  function appendChatMsg(role, text) {
+    if (!chatLog) return null;
+    const row = document.createElement("div");
+    row.style.padding = "8px 10px";
+    row.style.borderRadius = "8px";
+    row.style.fontSize = "13px";
+    row.style.whiteSpace = "pre-wrap";
+    row.style.background = role === "user" ? "#1d4ed8" : "#1f2937";
+    row.style.alignSelf = role === "user" ? "flex-end" : "flex-start";
+    row.style.maxWidth = "88%";
+    row.textContent = text;
+    chatLog.appendChild(row);
+    chatLog.scrollTop = chatLog.scrollHeight;
+    return row;
+  }
+
+  chatForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const prompt = chatInput?.value.trim();
+    if (!prompt) return;
+
+    appendChatMsg("user", prompt);
+    chatInput.value = "";
+    if (chatSendBtn) chatSendBtn.disabled = true;
+    const pending = appendChatMsg("assistant", "চিন্তা করছি...");
+
+    const walletVal = document.getElementById("walletInput")?.value.trim() || null;
+    try {
+      const res = await fetch("https://museai-agent-1.onrender.com/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          mode: "drops_feed",
+          filter: "all",
+          chains: selectedChains,
+          wallet: walletVal
+        })
+      });
+      const data = await res.json();
+      if (pending) pending.textContent = data.reply || data.summary || "কোনো উত্তর আসেনি।";
+    } catch (err) {
+      if (pending) pending.textContent = "কানেকশন এরর: " + err.message;
+    } finally {
+      if (chatSendBtn) chatSendBtn.disabled = false;
+    }
+  });
+
+  const _origInit = init;
+  init = function () {
+    _origInit();
+    syncChainButtons();
+  };
   </script>
 </body>
 </html>
