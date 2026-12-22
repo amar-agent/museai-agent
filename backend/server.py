@@ -490,8 +490,7 @@ async def analyze(req: AnalyzeRequest):
         checksum = w3.to_checksum_address(req.wallet)
         wei_balance = w3.eth.get_balance(checksum)
         wallet_eth = str(w3.from_wei(wei_balance, "ether"))
-
-        if req.prompt:
+    if req.prompt:
         reply = await ask_gemini_assistant(req.prompt, wallet_info, wallet_eth, sources_used, drops)
     else:
         reply = (
