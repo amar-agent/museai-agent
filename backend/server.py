@@ -443,68 +443,11 @@ async def ask_gemini_assistant(prompt: str, wallet_info: str, wallet_eth, source
     except Exception as e:
         return f"AI কানেকশনে সমস্যা হয়েছে: {e}"
 
-async def analyze(req: AnalyzeRequest):
-    selected = [c.lower() for c in req.chains]
-    drops = []
-    sources_used = []
-
-    evm_selected = [c for c in selected if c in EVM_CHAINS]
-    if evm_selected:
-        drops.extend(await fetch_evm_drops(evm_selected, req.filter))
-        sources_used.append(f"evm({','.join(evm_selected)})")
-
-    if "solana" in selected:
-        sol_drops = await fetch_solana_drops(req.filter)
-        if not sol_drops:
-            sol_drops = [
-                {
-                    "name": "Famous Fox Federation",
-                    "chain": "solana",
-                    "category": "public",
-                    "source": "solana_fallback",
-                },
-                {
-                    "name": "DeGods",
-                    "chain": "solana",
-                    "category": "public",
-                    "source": "solana_fallback",
-                },
-                {
-                    "name": "Mad Lads",
-                    "chain": "solana",
-                    "category": "public",
-                    "source": "solana_fallback",
-                },
-            ]
-        drops.extend(sol_drops)
-        sources_used.append("solana")
-
-    if "btc" in selected or "bitcoin" in selected:
-        drops.extend(await fetch_btc_drops(req.filter))
-        sources_used.append("btc")
-
-    wallet_info = f"wallet {req.wallet}" if req.wallet else "no wallet connected"
-    wallet_eth = None
-
-    if req.wallet and w3.is_connected() and w3.is_address(req.wallet):
-        checksum = w3.to_checksum_address(req.wallet)
-        wei_balance = w3.eth.get_balance(checksum)
-        wallet_eth = str(w3.from_wei(wei_balance, "ether"))
-    if req.prompt:
-        reply = await ask_gemini_assistant(req.prompt, wallet_info, wallet_eth, sources_used, drops)
-    else:
-        reply = (
-            f"Multi-chain check complete for filter='{req.filter}' "
-            f"({', '.join(sources_used) or 'no chains'}). "
-            "Add provider API keys in Render Environment to populate live drop cards."
-        )
-
-    drops = await analyze_drops_with_gemini(drops, bool(CONNECTED_DISCORD_USERS))
-    return {
-        "summary": "Multi-chain analyze live (EVM + Solana + BTC ready).",
-        "sources": sources_used,
-        "reply": reply,
-        "wallet_eth": wallet_eth,
-        "drops": drops,
-        "watchlist": [],
-    }
+@app.post("/agent")
+def agent(req: ChatRequest):
+    prompt = f"তুমি ব্যবহারকারীর পার্সোনাল সহকারী। প্রশ্ন: {req.message}"
+    res = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+    )
+    return {"reply": res.text}
