@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
@@ -6,5 +7,5 @@ app = FastAPI()
 
 @app.get("/")
 def serve_ui():
-    return FileResponse("index.html")
-
+    file_path = os.path.join(os.path.dirname(__file__), "index.html")
+    return FileResponse(file_path)
