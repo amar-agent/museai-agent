@@ -12,6 +12,13 @@ import discord
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+class ChatRequest(BaseModel):
+    message: str
+    sources_used: list[str] = []
+    drops: list[str] = []
+
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from web3 import Web3
