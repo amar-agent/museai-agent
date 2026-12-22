@@ -408,6 +408,41 @@ async def analyze_drops_with_gemini(drops: list[dict], discord_connected: bool) 
         print("Gemini error:", repr(e))
         return _fallback_analysis(drops, "AI বিশ্লেষণে সাময়িক সমস্যা হয়েছে।")
 @app.post("/analyze", summary="Multi-Chain Analyze Drops & AI Drawer")
+async def ask_gemini_assistant(prompt: str, wallet_info: str, wallet_eth, sources_used: list, drops: list) -> str:
+    if not GEMINI_API_KEY:
+        return "GEMINI_API_KEY সেট করা নেই, তাই AI উত্তর দিতে পারছি না।"
+
+    top_names = [d.get("name") for d in drops[:8] if d.get("name")]
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
+    )
+    system_prompt = (
+        "তুমি MuseAI NFT Hub-এর বন্ধুসুলভ AI অ্যাসিস্ট্যান্ট ও গাইড। "
+        "ব্যবহারকারীর সাথে সহজ, স্বাভাবিক বাংলায় কথা বলো, ঝুঁকি থাকলে সতর্ক করো, "
+        "এবং ওয়ালেট/চেইন/ড্রপ নিয়ে প্র্যাকটিক্যাল গাইড দাও। "
+        "সাইন বা ট্রানজ্যাকশন কখনো অটো করবে না।\n"
+        f"Context -> {wallet_info}, ETH={wallet_eth}, chains={sources_used}, top_drops={top_names}\n"
+        f"User: {prompt}"
+    )
+    payload = {"contents": [{"parts": [{"text": system_prompt}]}]}
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            res = await client.post(url, json=payload)
+            if res.status_code in (429, 503):
+                await asyncio.sleep(1.5)
+                res = await client.post(url, json=payload)
+            if res.status_code != 200:
+                return f"AI এখন একটু বিজি (status {res.status_code})। একটু পর আবার চেষ্টা করো।"
+            data = res.json()
+            candidates = data.get("candidates") or []
+            parts = (((candidates[0] or {}).get("content") or {}).get("parts")) or []
+            text = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+            return text or "কোনো উত্তর আসেনি।"
+    except Exception as e:
+        return f"AI কানেকশনে সমস্যা হয়েছে: {e}"
+
 async def analyze(req: AnalyzeRequest):
     selected = [c.lower() for c in req.chains]
     drops = []
@@ -456,13 +491,8 @@ async def analyze(req: AnalyzeRequest):
         wei_balance = w3.eth.get_balance(checksum)
         wallet_eth = str(w3.from_wei(wei_balance, "ether"))
 
-    if req.prompt:
-        reply = (
-            f"Analyzed '{req.prompt}' ({wallet_info}"
-            f"{f', ETH: {wallet_eth}' if wallet_eth is not None else ''}) "
-            f"across {', '.join(sources_used) or 'no chains'}. "
-            "Signing remains manual in your wallet."
-        )
+        if req.prompt:
+        reply = await ask_gemini_assistant(req.prompt, wallet_info, wallet_eth, sources_used, drops)
     else:
         reply = (
             f"Multi-chain check complete for filter='{req.filter}' "
