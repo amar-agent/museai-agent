@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 class ChatRequest(BaseModel):
     message: str
     sources_used: list[str] = []
