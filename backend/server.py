@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from typing import List, Optional
 from urllib.parse import urlencode
 
+from google import genai
 import discord
 import httpx
 from fastapi import FastAPI, HTTPException
